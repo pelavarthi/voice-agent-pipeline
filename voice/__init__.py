@@ -9,6 +9,7 @@ from voice.audio import (
     validate_sample_rate,
 )
 from voice.fake_mic import FakeMicSource
+from voice.playback import PlaybackQueue, enqueue_speech
 from voice.ring_buffer import RingBuffer
 from voice.llm import (
     ChatMessage,
@@ -28,6 +29,13 @@ from voice.stt import (
     transcribe_frames,
     transcribe_segment,
 )
+from voice.tts import (
+    AudioChunk,
+    FakeSynthesizer,
+    Synthesizer,
+    create_synthesizer,
+    word_frequency,
+)
 from voice.vad import (
     SpeechSegment,
     VadEvent,
@@ -45,6 +53,8 @@ __all__ = [
     "samples_to_bytes",
     "validate_sample_rate",
     "FakeMicSource",
+    "PlaybackQueue",
+    "enqueue_speech",
     "RingBuffer",
     "ChatMessage",
     "Conversation",
@@ -60,6 +70,11 @@ __all__ = [
     "create_transcriber",
     "transcribe_frames",
     "transcribe_segment",
+    "AudioChunk",
+    "FakeSynthesizer",
+    "Synthesizer",
+    "create_synthesizer",
+    "word_frequency",
     "SpeechSegment",
     "VadEvent",
     "VoiceActivityDetector",

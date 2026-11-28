@@ -50,6 +50,20 @@ optional: it is only needed on a machine with a real microphone, and
   `run_conversation()` drives a list of transcripts through a fresh
   conversation. Real models plug in behind the same interface on Day 10.
 
+## Day 5: TTS adapter interface + fake synthesizer
+
+- `voice/tts.py` — a `Synthesizer` interface with one-shot `synthesize()`
+  and chunk-by-chunk `stream_synthesize()`, so playback can start before
+  the sentence is done. `FakeSynthesizer` turns each word into a short
+  tone at a pitch set by the word itself (150 ms per word, 20 ms gap),
+  so the pipeline is testable with no API key and no speakers. Real
+  adapters arrive on Day 10.
+- `voice/playback.py` — a thread-safe `PlaybackQueue`: synthesized chunks
+  go in as they are made and come out in order for the player. It tracks
+  how much audio is waiting (`queued_ms`) and how much has played
+  (`played_ms`), `clear()` drops everything pending for barge-in, and
+  `enqueue_speech()` synthesizes a reply straight into the queue.
+
 ## Run the tests
 
 ```sh
