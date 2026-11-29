@@ -64,6 +64,17 @@ optional: it is only needed on a machine with a real microphone, and
   (`played_ms`), `clear()` drops everything pending for barge-in, and
   `enqueue_speech()` synthesizes a reply straight into the queue.
 
+## Day 6: end-to-end text loop
+
+- `voice/agent.py` — `VoiceAgent` wires the pieces together: type a line,
+  the conversation turns it into a reply, the synthesizer turns the reply
+  into audio, and the playback queue plays it through a sink. `respond()`
+  runs one full loop and reports what was said and how much audio played;
+  `run_script()` drives the loop from a list of lines, and
+  `run_text_loop()` is the interactive prompt (`python -m voice`).
+  The typed line stands in for what the transcriber would have heard, so
+  the whole loop runs with no microphone — Day 7 swaps in real audio.
+
 ## Run the tests
 
 ```sh

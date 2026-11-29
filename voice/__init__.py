@@ -1,5 +1,6 @@
 """Real-time voice agent pipeline: mic capture, streaming STT, LLM turn loop, TTS."""
 
+from voice.agent import SpokenTurn, VoiceAgent, create_agent
 from voice.audio import (
     bytes_to_samples,
     frame_duration_ms,
@@ -46,6 +47,9 @@ from voice.vad import (
 from voice.wav_io import read_wav, write_wav
 
 __all__ = [
+    "SpokenTurn",
+    "VoiceAgent",
+    "create_agent",
     "bytes_to_samples",
     "frame_duration_ms",
     "resample_linear",

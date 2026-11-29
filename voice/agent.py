@@ -1,0 +1,130 @@
+"""The end-to-end text loop: type a line, get a spoken reply.
+
+VoiceAgent wires the pieces from Days 4 and 5 together: a Conversation
+turns the typed line into a reply, the Synthesizer turns the reply into
+audio, and the PlaybackQueue hands the audio to the player, one chunk
+at a time. No microphone is involved — the typed line stands in for
+what the transcriber would have heard — so the full loop runs anywhere,
+and the WebSocket server on Day 7 swaps the typed line for real audio.
+"""
+
+from dataclasses import dataclass
+
+from voice.audio import DEFAULT_SAMPLE_RATE
+from voice.llm import Conversation
+from voice.playback import PlaybackQueue, enqueue_speech
+from voice.tts import create_synthesizer
+
+QUIT_WORDS = ("quit", "exit")
+
+
+@dataclass
+class SpokenTurn:
+    """One completed loop: what was typed, what was said, what played."""
+
+    user_text: str
+    reply_text: str
+    chunks_played: int
+    audio_ms: float
+
+
+def _default_sink(chunks):
+    """Sink that collects played chunks instead of sending them anywhere."""
+
+    def sink(chunk):
+        chunks.append(chunk)
+
+    return sink
+
+
+class VoiceAgent:
+    """A voice agent you can talk to by typing.
+
+    The agent owns the conversation, the synthesizer, and the playback
+    queue. respond() runs one full loop — think, speak, play — and
+    returns what happened. The sink is where played audio goes: a real
+    speaker writer on a machine with one, or a collector in tests.
+    """
+
+    def __init__(self, conversation=None, synthesizer=None, queue=None,
+                 sample_rate=DEFAULT_SAMPLE_RATE, sink=None):
+        self.conversation = conversation or Conversation()
+        self.synthesizer = synthesizer or create_synthesizer()
+        self.queue = queue or PlaybackQueue()
+        self.sample_rate = sample_rate
+        self._played = []
+        self.sink = sink or _default_sink(self._played)
+
+    @property
+    def played_chunks(self):
+        """Audio chunks played so far, in order."""
+        return list(self._played)
+
+    @property
+    def turn_count(self):
+        return self.conversation.turn_count
+
+    def respond(self, text):
+        """One loop: reply to the line, speak it, play it.
+
+        Empty lines are skipped, the same as in the conversation:
+        nothing to answer, nothing to say.
+        """
+        reply = self.conversation.turn(text)
+        if not reply:
+            return SpokenTurn(user_text="", reply_text="", chunks_played=0,
+                              audio_ms=0.0)
+        enqueue_speech(reply, self.synthesizer, self.queue, self.sample_rate)
+        played_before = self.queue.played_ms
+        chunks = self.queue.play(self.sink)
+        return SpokenTurn(
+            user_text=text.strip(),
+            reply_text=reply,
+            chunks_played=chunks,
+            audio_ms=self.queue.played_ms - played_before,
+        )
+
+    def run_script(self, lines):
+        """Drive the loop from a list of lines; stops at quit or exit."""
+        turns = []
+        for line in lines:
+            if line.strip().lower() in QUIT_WORDS:
+                break
+            turns.append(self.respond(line))
+        return turns
+
+    def run_text_loop(self, input_fn=input, output_fn=print):
+        """The interactive loop: type a line, hear the reply.
+
+        Prints the reply and how much audio it played, so the loop is
+        visible even with the fake synthesizer, which makes no sound.
+        Ctrl-C, Ctrl-D, or typing quit ends it cleanly.
+        """
+        output_fn("Voice agent ready. Type a line, or 'quit' to stop.")
+        while True:
+            try:
+                line = input_fn("you: ")
+            except (EOFError, KeyboardInterrupt):
+                output_fn("\nGoodbye!")
+                return
+            if line.strip().lower() in QUIT_WORDS:
+                output_fn("Goodbye!")
+                return
+            turn = self.respond(line)
+            if not turn.reply_text:
+                continue
+            output_fn(f"agent: {turn.reply_text}")
+            output_fn(
+                f"[played {turn.chunks_played} audio chunks, "
+                f"{turn.audio_ms:.0f} ms]"
+            )
+
+
+def create_agent(**kwargs):
+    """Build a voice agent with the fake model and fake synthesizer."""
+    return VoiceAgent(**kwargs)
+
+
+def main():
+    """Run the text loop from the command line: python -m voice."""
+    create_agent().run_text_loop()
