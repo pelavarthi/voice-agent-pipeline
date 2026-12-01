@@ -29,6 +29,7 @@ const WS_URL = "ws://127.0.0.1:8765";
 const TARGET_RATE = 16000;
 let ws = null, audioCtx = null, micStream = null, processor = null;
 let playTime = 0;
+let sources = [];
 const logEl = document.getElementById("log");
 const stateEl = document.getElementById("state");
 
@@ -54,6 +55,8 @@ function playAudio(pcm16) {
   const src = audioCtx.createBufferSource();
   src.buffer = buf;
   src.connect(audioCtx.destination);
+  sources.push(src);
+  src.onended = () => { sources = sources.filter(s => s !== src); };
   playTime = Math.max(playTime, audioCtx.currentTime);
   src.start(playTime);
   playTime += buf.duration;
@@ -76,6 +79,14 @@ document.getElementById("connect").onclick = () => {
     if (msg.type === "partial") log("… " + msg.text);
     if (msg.type === "transcript") log("you: " + msg.text);
     if (msg.type === "reply") log("agent: " + msg.text);
+    if (msg.type === "barge_in") {
+      // The user spoke over the reply: stop what is still queued so
+      // the tail of the old sentence never plays.
+      sources.forEach(s => { try { s.stop(); } catch (e) {} });
+      sources = [];
+      playTime = audioCtx.currentTime;
+      log("— you cut in; the rest of the reply was dropped");
+    }
     if (msg.type === "turn_done") log(`[turn ${msg.turns} done, ${msg.latency_ms} ms]`);
     if (msg.type === "error") log("error: " + msg.message);
   };

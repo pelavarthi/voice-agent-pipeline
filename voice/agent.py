@@ -11,6 +11,7 @@ and the WebSocket server on Day 7 swaps the typed line for real audio.
 from dataclasses import dataclass
 
 from voice.audio import DEFAULT_SAMPLE_RATE
+from voice.barge_in import BargeInController
 from voice.llm import Conversation
 from voice.playback import PlaybackQueue, enqueue_speech
 from voice.tts import create_synthesizer
@@ -20,12 +21,21 @@ QUIT_WORDS = ("quit", "exit")
 
 @dataclass
 class SpokenTurn:
-    """One completed loop: what was typed, what was said, what played."""
+    """One completed loop: what was typed, what was said, what played.
+
+    When the user talks over the reply, interrupted is True and only
+    the spoken part reached them; discarded_text is the tail of the
+    reply that was thrown away. Otherwise spoken_text is the whole
+    reply and discarded_text is empty.
+    """
 
     user_text: str
     reply_text: str
     chunks_played: int
     audio_ms: float
+    interrupted: bool = False
+    spoken_text: str = ""
+    discarded_text: str = ""
 
 
 def _default_sink(chunks):
@@ -64,24 +74,45 @@ class VoiceAgent:
     def turn_count(self):
         return self.conversation.turn_count
 
-    def respond(self, text):
+    def respond(self, text, mic_frames=None):
         """One loop: reply to the line, speak it, play it.
 
         Empty lines are skipped, the same as in the conversation:
-        nothing to answer, nothing to say.
+        nothing to answer, nothing to say. With mic_frames, the reply
+        plays interruptibly: frames the user spoke while the agent was
+        talking cut the reply short, and the history keeps only the
+        words that were actually heard.
         """
         reply = self.conversation.turn(text)
         if not reply:
             return SpokenTurn(user_text="", reply_text="", chunks_played=0,
                               audio_ms=0.0)
-        enqueue_speech(reply, self.synthesizer, self.queue, self.sample_rate)
-        played_before = self.queue.played_ms
-        chunks = self.queue.play(self.sink)
+        if mic_frames is None:
+            enqueue_speech(reply, self.synthesizer, self.queue,
+                           self.sample_rate)
+            played_before = self.queue.played_ms
+            chunks = self.queue.play(self.sink)
+            return SpokenTurn(
+                user_text=text.strip(),
+                reply_text=reply,
+                chunks_played=chunks,
+                audio_ms=self.queue.played_ms - played_before,
+                spoken_text=reply,
+            )
+        controller = BargeInController(queue=self.queue,
+                                       sample_rate=self.sample_rate)
+        result = controller.speak(reply, self.synthesizer, mic_frames,
+                                  self.sink)
+        if result.interrupted:
+            self.conversation.amend_last_reply(result.spoken_text)
         return SpokenTurn(
             user_text=text.strip(),
             reply_text=reply,
-            chunks_played=chunks,
-            audio_ms=self.queue.played_ms - played_before,
+            chunks_played=result.chunks_played,
+            audio_ms=result.spoken_ms,
+            interrupted=result.interrupted,
+            spoken_text=result.spoken_text,
+            discarded_text=result.discarded_text,
         )
 
     def run_script(self, lines):
@@ -113,11 +144,13 @@ class VoiceAgent:
             turn = self.respond(line)
             if not turn.reply_text:
                 continue
-            output_fn(f"agent: {turn.reply_text}")
+            output_fn(f"agent: {turn.spoken_text}")
             output_fn(
                 f"[played {turn.chunks_played} audio chunks, "
                 f"{turn.audio_ms:.0f} ms]"
             )
+            if turn.interrupted:
+                output_fn(f"[cut off — discarded: {turn.discarded_text}]")
 
 
 def create_agent(**kwargs):

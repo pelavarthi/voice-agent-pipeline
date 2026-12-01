@@ -23,6 +23,8 @@ Wire protocol, server -> client:
   {"type": "transcript", "text": "..."} final transcript for the turn
   {"type": "reply", "text": "..."}      what the agent will say
   binary: PCM16 reply audio chunks, in order
+  {"type": "barge_in", "reply_text": "..."}  user spoke over a reply
+    still playing; stop playing it, the rest is discarded
   {"type": "turn_done", "turns": 1, "latency_ms": 12.3}
   {"type": "error", "message": "..."}
 """
@@ -72,6 +74,11 @@ class VoiceSession:
         self._last_partial = ""
         self.audio_ms_received = 0.0
         self.last_latency_ms = None
+        # The reply currently playing on the client, if any: its text,
+        # its audio length, and when it was sent. Speech that starts
+        # before it has finished playing is a barge-in, not a new turn
+        # on top of the old one.
+        self._reply_in_flight = None
 
     @property
     def turns(self):
@@ -90,7 +97,17 @@ class VoiceSession:
         if not turn.reply_text:
             return messages
         messages.append({"type": "reply", "text": turn.reply_text})
-        for chunk in self.agent.played_chunks[played_before:]:
+        reply_chunks = self.agent.played_chunks[played_before:]
+        reply_ms = sum(chunk.duration_ms for chunk in reply_chunks)
+        if reply_chunks:
+            # The client plays this audio in real time, so the reply
+            # counts as in flight until its length has elapsed.
+            self._reply_in_flight = {
+                "text": turn.reply_text,
+                "audio_ms": reply_ms,
+                "sent_at": time.monotonic(),
+            }
+        for chunk in reply_chunks:
             messages.append(samples_to_bytes(chunk.samples))
         self.last_latency_ms = (time.monotonic() - started) * 1000
         messages.append({
@@ -113,8 +130,21 @@ class VoiceSession:
     def _handle_frame(self, frame):
         """Feed one VAD-sized frame; returns outgoing messages."""
         messages = []
+        if self._reply_in_flight is not None:
+            elapsed_ms = (time.monotonic()
+                          - self._reply_in_flight["sent_at"]) * 1000
+            if elapsed_ms > self._reply_in_flight["audio_ms"]:
+                self._reply_in_flight = None
         event = self._vad.process(frame)
         if event is not None and event.kind == "start":
+            if self._reply_in_flight is not None:
+                # The user cut in while the last reply was still
+                # playing: tell the client to drop the rest of it.
+                messages.append({
+                    "type": "barge_in",
+                    "reply_text": self._reply_in_flight["text"],
+                })
+                self._reply_in_flight = None
             self._stream = self.transcriber.stream(self.sample_rate)
             messages.append({"type": "speech_start"})
         if self._stream is not None:

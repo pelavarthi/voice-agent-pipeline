@@ -163,6 +163,20 @@ class Conversation:
         self.turns.append(Turn(user_text=text, reply_text=reply))
         self._trim()
 
+    def amend_last_reply(self, text):
+        """Replace the last assistant message with what was actually said.
+
+        Barge-in cuts a reply short: the history should hold the words
+        the user heard, not the rest of the sentence that never played.
+        A no-op when there is no assistant message to amend.
+        """
+        for message in reversed(self._messages):
+            if message.role == "assistant":
+                message.content = text
+                break
+        if self.turns:
+            self.turns[-1].reply_text = text
+
     def reset(self):
         """Start a fresh conversation, keeping the system prompt."""
         system = self._messages[0]

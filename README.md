@@ -92,6 +92,24 @@ optional: it is only needed on a machine with a real microphone, and
   server and plays the reply audio back. Run `python -m voice.server`,
   then open the page and press Connect.
 
+## Day 8: barge-in
+
+- `voice/barge_in.py` — a `BargeInController` that plays a reply one
+  chunk at a time while the VAD listens to the mic: the moment the user
+  starts talking, playback stops and the rest of the reply is dropped
+  from the queue. `respond()` takes an optional `mic_frames` argument
+  to play a reply interruptibly, and the returned turn reports what
+  was actually spoken and what was discarded. The conversation history
+  is amended to the spoken part, so it never claims the agent said
+  words the user did not hear. A single loud blip does not interrupt:
+  the VAD needs several loud frames in a row first.
+- `voice/server.py` — the session now tracks the reply playing on the
+  client and sends a `barge_in` event when the user starts talking
+  before it has finished, so the browser can stop the queued audio
+  instead of playing the tail of a sentence over the user's new words.
+  Once the reply's audio length has elapsed, later speech is a normal
+  turn, not a barge-in.
+
 ## Run the tests
 
 ```sh

@@ -9,6 +9,7 @@ from voice.audio import (
     samples_to_bytes,
     validate_sample_rate,
 )
+from voice.barge_in import BargeInController, Interruption, speak_interruptibly
 from voice.fake_mic import FakeMicSource
 from voice.playback import PlaybackQueue, enqueue_speech
 from voice.ring_buffer import RingBuffer
@@ -50,6 +51,9 @@ __all__ = [
     "SpokenTurn",
     "VoiceAgent",
     "create_agent",
+    "BargeInController",
+    "Interruption",
+    "speak_interruptibly",
     "bytes_to_samples",
     "frame_duration_ms",
     "resample_linear",
