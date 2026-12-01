@@ -75,6 +75,23 @@ optional: it is only needed on a machine with a real microphone, and
   The typed line stands in for what the transcriber would have heard, so
   the whole loop runs with no microphone — Day 7 swaps in real audio.
 
+## Day 7: WebSocket audio server
+
+- `voice/server.py` — a WebSocket server a browser can talk to: it sends
+  binary PCM16 mic audio in and gets JSON events back (partial and final
+  transcripts, the reply, turn timing) plus the reply audio as binary
+  PCM16 chunks, ready to play. `VoiceSession` holds the per-call logic
+  — VAD, streaming STT, the agent turn — with no socket in sight, so it
+  is testable without a network; `VoiceServer` is the thin websockets
+  wrapper, one session per connection. Text messages (`{"type": "text",
+  "text": "..."}`) run a turn without audio, and `config` changes the
+  sample rate. `websockets` is an optional dependency (`pip install
+  'voice-agent-pipeline[server]'`); without it the server refuses to
+  start with a clear message instead of crashing on import.
+- `demo/client.html` — a browser page that streams your mic to the
+  server and plays the reply audio back. Run `python -m voice.server`,
+  then open the page and press Connect.
+
 ## Run the tests
 
 ```sh

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Agent Demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; }
+  #log { border: 1px solid #ccc; border-radius: 8px; padding: 1em; min-height: 200px; white-space: pre-wrap; }
+  button { font-size: 1em; padding: 0.5em 1em; margin-right: 0.5em; }
+  input { font-size: 1em; padding: 0.5em; width: 60%; }
+</style>
+</head>
+<body>
+<h1>Voice Agent Demo</h1>
+<p>Run <code>python -m voice.server</code>, then talk. Your mic audio streams
+to the server over WebSocket, and the reply audio streams back.</p>
+<p>
+  <button id="connect">Connect</button>
+  <button id="mic" disabled>Start mic</button>
+  <span id="state">disconnected</span>
+</p>
+<p>
+  <input id="text" placeholder="Or type a line instead" disabled>
+  <button id="send" disabled>Send</button>
+</p>
+<div id="log"></div>
+<script>
+const WS_URL = "ws://127.0.0.1:8765";
+const TARGET_RATE = 16000;
+let ws = null, audioCtx = null, micStream = null, processor = null;
+let playTime = 0;
+const logEl = document.getElementById("log");
+const stateEl = document.getElementById("state");
+
+function log(line) { logEl.textContent += line + "\n"; }
+
+function downsample(buffer, fromRate) {
+  // Nearest-sample downsampling to 16 kHz mono PCM16 bytes.
+  const ratio = fromRate / TARGET_RATE;
+  const out = new Int16Array(Math.floor(buffer.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const s = Math.max(-1, Math.min(1, buffer[Math.floor(i * ratio)]));
+    out[i] = s * 32767;
+  }
+  return out.buffer;
+}
+
+function playAudio(pcm16) {
+  // Queue incoming reply audio so chunks play back to back, in order.
+  const samples = new Int16Array(pcm16);
+  const buf = audioCtx.createBuffer(1, samples.length, TARGET_RATE);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) data[i] = samples[i] / 32768;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  playTime = Math.max(playTime, audioCtx.currentTime);
+  src.start(playTime);
+  playTime += buf.duration;
+}
+
+document.getElementById("connect").onclick = () => {
+  ws = new WebSocket(WS_URL);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    stateEl.textContent = "connected";
+    document.getElementById("mic").disabled = false;
+    document.getElementById("text").disabled = false;
+    document.getElementById("send").disabled = false;
+    audioCtx = new AudioContext({ sampleRate: TARGET_RATE });
+    log("connected — say something, or type a line");
+  };
+  ws.onmessage = (event) => {
+    if (event.data instanceof ArrayBuffer) { playAudio(event.data); return; }
+    const msg = JSON.parse(event.data);
+    if (msg.type === "partial") log("… " + msg.text);
+    if (msg.type === "transcript") log("you: " + msg.text);
+    if (msg.type === "reply") log("agent: " + msg.text);
+    if (msg.type === "turn_done") log(`[turn ${msg.turns} done, ${msg.latency_ms} ms]`);
+    if (msg.type === "error") log("error: " + msg.message);
+  };
+  ws.onclose = () => { stateEl.textContent = "disconnected"; stopMic(); };
+};
+
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const source = audioCtx.createMediaStreamSource(micStream);
+  processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  processor.onaudioprocess = (e) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(downsample(e.inputBuffer.getChannelData(0), audioCtx.sampleRate));
+    }
+  };
+  source.connect(processor);
+  processor.connect(audioCtx.destination);
+  document.getElementById("mic").textContent = "Stop mic";
+}
+
+function stopMic() {
+  if (processor) { processor.disconnect(); processor = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  document.getElementById("mic").textContent = "Start mic";
+}
+
+document.getElementById("mic").onclick = () => {
+  if (micStream) stopMic(); else startMic();
+};
+document.getElementById("send").onclick = () => {
+  const input = document.getElementById("text");
+  if (input.value.trim()) ws.send(JSON.stringify({ type: "text", text: input.value }));
+  input.value = "";
+};
+</script>
+</body>
+</html>
