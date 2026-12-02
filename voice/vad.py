@@ -93,6 +93,20 @@ class VoiceActivityDetector:
     def speaking(self):
         return self._state == "speaking"
 
+    @property
+    def silence_timeout_ms(self):
+        """The silence timeout currently in effect, in milliseconds."""
+        return self._silence_frames * self.frame_ms
+
+    def set_silence_timeout_ms(self, ms):
+        """Retune the silence timeout mid-stream.
+
+        Turn-taking shortens it when a sentence is clearly finished
+        and lengthens it for long utterances, where pauses are
+        thinking, not finishing. Takes effect from the next frame.
+        """
+        self._silence_frames = max(1, round(ms / self.frame_ms))
+
     def calibrate(self, frames):
         """Set the threshold from frames of background noise.
 

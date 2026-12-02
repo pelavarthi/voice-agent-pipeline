@@ -20,12 +20,14 @@ Wire protocol, server -> client:
   {"type": "listening", "sample_rate": 16000}
   {"type": "speech_start"} / {"type": "speech_end"}
   {"type": "partial", "text": "..."}   streaming transcript, still growing
+  {"type": "backchannel", "text": "mm-hmm"}  agent listening cue mid-utterance
   {"type": "transcript", "text": "..."} final transcript for the turn
   {"type": "reply", "text": "..."}      what the agent will say
   binary: PCM16 reply audio chunks, in order
   {"type": "barge_in", "reply_text": "..."}  user spoke over a reply
     still playing; stop playing it, the rest is discarded
-  {"type": "turn_done", "turns": 1, "latency_ms": 12.3}
+  {"type": "turn_done", "turns": 1, "latency_ms": 12.3,
+   "budget_ms": 800, "over_budget": false}
   {"type": "error", "message": "..."}
 """
 
@@ -44,7 +46,7 @@ from voice.audio import (
     validate_sample_rate,
 )
 from voice.stt import create_transcriber
-from voice.vad import VoiceActivityDetector
+from voice.turn_taking import TurnTaker
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -56,8 +58,8 @@ class VoiceSession:
     Feed it audio with handle_audio() and control messages with
     handle_text(); both return a list of outgoing messages, where a
     dict is a JSON event and bytes are PCM16 reply audio. The session
-    owns the VAD, the streaming transcriber, and the agent, and runs
-    one full turn each time a speech segment ends.
+    owns the turn-taker, the streaming transcriber, and the agent, and
+    runs one full turn each time a speech segment ends.
     """
 
     def __init__(self, agent=None, transcriber=None,
@@ -68,7 +70,9 @@ class VoiceSession:
         self.sample_rate = sample_rate
         self.frame_ms = frame_ms
         self._frame_samples = samples_for_ms(frame_ms, sample_rate)
-        self._vad = VoiceActivityDetector(sample_rate, frame_ms)
+        # Turn-taking, not raw VAD: the timeout adapts while the user
+        # speaks, and pauses mid-sentence get a backchannel.
+        self._taker = TurnTaker(sample_rate, frame_ms)
         self._stream = None
         self._pending = []
         self._last_partial = ""
@@ -114,6 +118,8 @@ class VoiceSession:
             "type": "turn_done",
             "turns": self.turns,
             "latency_ms": round(self.last_latency_ms, 1),
+            "budget_ms": self.agent.last_latency.total_budget_ms,
+            "over_budget": self.agent.last_latency.over_budget,
         })
         return messages
 
@@ -135,7 +141,9 @@ class VoiceSession:
                           - self._reply_in_flight["sent_at"]) * 1000
             if elapsed_ms > self._reply_in_flight["audio_ms"]:
                 self._reply_in_flight = None
-        event = self._vad.process(frame)
+        event, backchannel = self._taker.process(frame, self._last_partial)
+        if backchannel:
+            messages.append({"type": "backchannel", "text": backchannel})
         if event is not None and event.kind == "start":
             if self._reply_in_flight is not None:
                 # The user cut in while the last reply was still
@@ -202,14 +210,14 @@ class VoiceSession:
         if rate != self.sample_rate:
             self.sample_rate = rate
             self._frame_samples = samples_for_ms(self.frame_ms, rate)
-            self._vad = VoiceActivityDetector(rate, self.frame_ms)
+            self._taker = TurnTaker(rate, self.frame_ms)
             self._reset_stream()
             self._pending = []
         return [{"type": "listening", "sample_rate": self.sample_rate}]
 
     def finish(self):
         """Flush any open speech segment at the end of the stream."""
-        self._vad.flush()
+        self._taker.flush()
         return self._finish_stream()
 
 

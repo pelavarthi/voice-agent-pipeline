@@ -8,6 +8,7 @@ what the transcriber would have heard — so the full loop runs anywhere,
 and the WebSocket server on Day 7 swaps the typed line for real audio.
 """
 
+import time
 from dataclasses import dataclass
 
 from voice.audio import DEFAULT_SAMPLE_RATE
@@ -15,6 +16,7 @@ from voice.barge_in import BargeInController
 from voice.llm import Conversation
 from voice.playback import PlaybackQueue, enqueue_speech
 from voice.tts import create_synthesizer
+from voice.turn_taking import LatencyBudget
 
 QUIT_WORDS = ("quit", "exit")
 
@@ -64,6 +66,8 @@ class VoiceAgent:
         self.sample_rate = sample_rate
         self._played = []
         self.sink = sink or _default_sink(self._played)
+        # Timings for the last turn, against the 800 ms budget.
+        self.last_latency = LatencyBudget()
 
     @property
     def played_chunks(self):
@@ -81,17 +85,27 @@ class VoiceAgent:
         nothing to answer, nothing to say. With mic_frames, the reply
         plays interruptibly: frames the user spoke while the agent was
         talking cut the reply short, and the history keeps only the
-        words that were actually heard.
+        words that were actually heard. Each stage is timed into
+        last_latency, so a slow turn is visible against the budget.
         """
+        started = time.monotonic()
         reply = self.conversation.turn(text)
+        budget = LatencyBudget()
+        budget.record("llm", (time.monotonic() - started) * 1000)
         if not reply:
+            self.last_latency = budget
             return SpokenTurn(user_text="", reply_text="", chunks_played=0,
                               audio_ms=0.0)
         if mic_frames is None:
+            started = time.monotonic()
             enqueue_speech(reply, self.synthesizer, self.queue,
                            self.sample_rate)
+            budget.record("tts", (time.monotonic() - started) * 1000)
             played_before = self.queue.played_ms
+            started = time.monotonic()
             chunks = self.queue.play(self.sink)
+            budget.record("playback", (time.monotonic() - started) * 1000)
+            self.last_latency = budget
             return SpokenTurn(
                 user_text=text.strip(),
                 reply_text=reply,
@@ -101,8 +115,13 @@ class VoiceAgent:
             )
         controller = BargeInController(queue=self.queue,
                                        sample_rate=self.sample_rate)
+        started = time.monotonic()
         result = controller.speak(reply, self.synthesizer, mic_frames,
                                   self.sink)
+        # speak() synthesizes and plays in one step; the whole span is
+        # the playback stage here.
+        budget.record("playback", (time.monotonic() - started) * 1000)
+        self.last_latency = budget
         if result.interrupted:
             self.conversation.amend_last_reply(result.spoken_text)
         return SpokenTurn(
@@ -149,6 +168,7 @@ class VoiceAgent:
                 f"[played {turn.chunks_played} audio chunks, "
                 f"{turn.audio_ms:.0f} ms]"
             )
+            output_fn(self.last_latency.render())
             if turn.interrupted:
                 output_fn(f"[cut off — discarded: {turn.discarded_text}]")
 

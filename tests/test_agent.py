@@ -92,7 +92,9 @@ def test_text_loop_prints_reply_and_audio_summary():
     assert printed[0].startswith("Voice agent ready")
     assert printed[1] == "agent: Hello! How can I help you today?"
     assert printed[2] == "[played 7 audio chunks, 1170 ms]"
-    assert printed[3] == "Goodbye!"
+    assert printed[3].startswith("latency ")
+    assert "llm" in printed[3]
+    assert printed[4] == "Goodbye!"
 
 
 def test_text_loop_skips_empty_lines():
