@@ -178,6 +178,21 @@ def create_agent(**kwargs):
     return VoiceAgent(**kwargs)
 
 
+def create_agent_from_env(**kwargs):
+    """Build a voice agent with a real voice when a key is set.
+
+    With OPENAI_API_KEY in the environment the agent speaks through
+    OpenAI TTS; without it, it falls back to the fake synthesizer, so
+    the loop still runs. Hearing is the server session's job: it picks
+    its transcriber the same way, through create_transcriber("whisper").
+    """
+    from voice.real import available_synthesizers
+
+    if "openai" in available_synthesizers():
+        kwargs.setdefault("synthesizer", create_synthesizer("openai"))
+    return VoiceAgent(**kwargs)
+
+
 def main():
     """Run the text loop from the command line: python -m voice."""
-    create_agent().run_text_loop()
+    create_agent_from_env().run_text_loop()

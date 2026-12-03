@@ -38,7 +38,7 @@ optional: it is only needed on a machine with a real microphone, and
   pipeline is testable with no API key. `transcribe_segment()` runs a
   VAD segment through a transcriber, `transcribe_frames()` drives a
   stream over frames, and `create_transcriber()` builds one by name
-  (real adapters arrive on Day 10).
+  (real adapters arrived on Day 10).
 
 ## Day 4: LLM turn loop
 
@@ -57,7 +57,7 @@ optional: it is only needed on a machine with a real microphone, and
   the sentence is done. `FakeSynthesizer` turns each word into a short
   tone at a pitch set by the word itself (150 ms per word, 20 ms gap),
   so the pipeline is testable with no API key and no speakers. Real
-  adapters arrive on Day 10.
+  adapters arrived on Day 10.
 - `voice/playback.py` — a thread-safe `PlaybackQueue`: synthesized chunks
   go in as they are made and come out in order for the player. It tracks
   how much audio is waiting (`queued_ms`) and how much has played
@@ -109,6 +109,24 @@ optional: it is only needed on a machine with a real microphone, and
   instead of playing the tail of a sentence over the user's new words.
   Once the reply's audio length has elapsed, later speech is a normal
   turn, not a barge-in.
+
+## Day 10: real STT/TTS adapters
+
+- `voice/real.py` — `WhisperTranscriber` sends an utterance to OpenAI's
+  Whisper API as a WAV file and gets real text back; its streaming
+  session buffers audio and transcribes once, on finish, because
+  Whisper's API has no streaming mode, so it yields no partials.
+  `OpenAITTSSynthesizer` speaks through OpenAI's TTS endpoint, asking
+  for raw PCM at 24 kHz and resampling to the rate the caller asked
+  for, yielding chunks as they arrive. Both use the stdlib `urllib`
+  only, no new dependency, and both read their key from `OPENAI_API_KEY`
+  (or an explicit `api_key=` argument). With no key they refuse to
+  build with a clear `ApiKeyMissing` error, and `available_transcribers()`
+  / `available_synthesizers()` report which kinds are usable right now.
+  `create_agent_from_env()` builds the agent with the real voice when a
+  key is set and the fake one otherwise, so `python -m voice` just works
+  either way. A failed request surfaces as `ProviderError` with the
+  HTTP status.
 
 ## Run the tests
 

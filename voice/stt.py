@@ -147,9 +147,17 @@ class _FakeStream(TranscriptionStream):
 
 
 def create_transcriber(kind="fake", **kwargs):
-    """Build a transcriber by name; Day 10 adds real ones behind keys."""
+    """Build a transcriber by name: fake, or whisper with an API key.
+
+    Whisper reads its key from OPENAI_API_KEY unless api_key is passed,
+    and raises ApiKeyMissing when there is no key to use.
+    """
     if kind == "fake":
         return FakeTranscriber(**kwargs)
+    if kind == "whisper":
+        from voice.real import WhisperTranscriber
+
+        return WhisperTranscriber(**kwargs)
     raise ValueError(f"unknown transcriber: {kind}")
 
 

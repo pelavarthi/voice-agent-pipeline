@@ -109,7 +109,15 @@ class FakeSynthesizer(Synthesizer):
 
 
 def create_synthesizer(kind="fake", **kwargs):
-    """Build a synthesizer by name; Day 10 adds real ones behind keys."""
+    """Build a synthesizer by name: fake, or openai with an API key.
+
+    OpenAI reads its key from OPENAI_API_KEY unless api_key is passed,
+    and raises ApiKeyMissing when there is no key to use.
+    """
     if kind == "fake":
         return FakeSynthesizer(**kwargs)
+    if kind == "openai":
+        from voice.real import OpenAITTSSynthesizer
+
+        return OpenAITTSSynthesizer(**kwargs)
     raise ValueError(f"unknown synthesizer: {kind}")

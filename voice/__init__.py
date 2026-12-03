@@ -1,6 +1,19 @@
 """Real-time voice agent pipeline: mic capture, streaming STT, LLM turn loop, TTS."""
 
-from voice.agent import SpokenTurn, VoiceAgent, create_agent
+from voice.agent import (
+    SpokenTurn,
+    VoiceAgent,
+    create_agent,
+    create_agent_from_env,
+)
+from voice.real import (
+    ApiKeyMissing,
+    OpenAITTSSynthesizer,
+    ProviderError,
+    WhisperTranscriber,
+    available_synthesizers,
+    available_transcribers,
+)
 from voice.audio import (
     bytes_to_samples,
     frame_duration_ms,
@@ -51,6 +64,13 @@ __all__ = [
     "SpokenTurn",
     "VoiceAgent",
     "create_agent",
+    "create_agent_from_env",
+    "ApiKeyMissing",
+    "OpenAITTSSynthesizer",
+    "ProviderError",
+    "WhisperTranscriber",
+    "available_synthesizers",
+    "available_transcribers",
     "BargeInController",
     "Interruption",
     "speak_interruptibly",

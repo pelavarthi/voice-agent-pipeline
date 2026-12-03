@@ -167,7 +167,7 @@ def test_create_transcriber_factory():
         create_transcriber("fake", script=("hi",)), FakeTranscriber
     )
     with pytest.raises(ValueError):
-        create_transcriber("whisper")
+        create_transcriber("deepgram")
 
 
 def test_stream_works_at_8khz():
