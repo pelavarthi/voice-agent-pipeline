@@ -9,11 +9,15 @@ in behind the same interface on Day 10.
 
 Conversation is the state: it keeps the message history, adds each
 user transcript and each reply to it, and trims old turns so the
-history never grows without bound.
+history never grows without bound. It also learns facts about the
+user into a Memory (Day 11) and hands them back to the model, so the
+agent remembers across turns.
 """
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+
+from voice.memory import Memory
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful voice assistant. Keep replies short, one or two "
@@ -107,15 +111,20 @@ class Conversation:
 
     Each turn appends the user's transcript and the model's reply to
     the history. Old turns are trimmed once the history passes
-    max_turns, but the system prompt is always kept first.
+    max_turns, but the system prompt is always kept first. The
+    conversation also learns facts about the user into its memory and
+    hands what it knows back to the model on the system prompt, so a
+    fact from an earlier turn is still there in a later one. Resetting
+    the conversation clears the history, not the memory.
     """
 
     def __init__(self, model=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
-                 max_turns=DEFAULT_MAX_TURNS):
+                 max_turns=DEFAULT_MAX_TURNS, memory=None):
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
         self.model = model or FakeLanguageModel()
         self.max_turns = max_turns
+        self.memory = memory or Memory()
         self._messages = [ChatMessage("system", system_prompt)]
         self.turns = []
 
@@ -132,13 +141,28 @@ class Conversation:
         if len(self._messages) > keep + 1:
             self._messages = [self._messages[0]] + self._messages[-keep:]
 
+    def _messages_for_model(self):
+        """History as the model sees it: facts appended to the system prompt.
+
+        The stored history stays clean — the memory block is built fresh
+        each turn, so a forgotten fact disappears from the next reply
+        instead of lingering in the log.
+        """
+        block = self.memory.context_block()
+        if not block:
+            return list(self._messages)
+        system = self._messages[0]
+        merged = ChatMessage("system", f"{system.content}\n\n{block}")
+        return [merged] + self._messages[1:]
+
     def turn(self, transcript):
         """One turn: transcript in, reply out. Empty input is skipped."""
         text = transcript.strip()
         if not text:
             return ""
+        self.memory.learn(text)
         self._messages.append(ChatMessage("user", text))
-        reply = self.model.reply(self._messages)
+        reply = self.model.reply(self._messages_for_model())
         self._messages.append(ChatMessage("assistant", reply))
         self.turns.append(Turn(user_text=text, reply_text=reply))
         self._trim()
@@ -153,9 +177,10 @@ class Conversation:
         text = transcript.strip()
         if not text:
             return
+        self.memory.learn(text)
         self._messages.append(ChatMessage("user", text))
         reply = ""
-        for chunk in self.model.stream_reply(self._messages):
+        for chunk in self.model.stream_reply(self._messages_for_model()):
             reply += chunk
             yield chunk
         reply = reply.strip()
@@ -178,7 +203,10 @@ class Conversation:
             self.turns[-1].reply_text = text
 
     def reset(self):
-        """Start a fresh conversation, keeping the system prompt."""
+        """Start a fresh conversation, keeping the system prompt.
+
+        The memory is kept: facts learned in this call stay known.
+        """
         system = self._messages[0]
         self._messages = [system]
         self.turns = []

@@ -35,6 +35,7 @@ from voice.llm import (
     create_language_model,
     run_conversation,
 )
+from voice.memory import Fact, Memory
 from voice.stt import (
     FakeTranscriber,
     Transcription,
@@ -91,6 +92,8 @@ __all__ = [
     "Turn",
     "create_language_model",
     "run_conversation",
+    "Fact",
+    "Memory",
     "FakeTranscriber",
     "Transcription",
     "TranscriptionStream",

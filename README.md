@@ -128,6 +128,26 @@ optional: it is only needed on a machine with a real microphone, and
   either way. A failed request surfaces as `ProviderError` with the
   HTTP status.
 
+## Day 11: memory
+
+- `voice/memory.py` — a `Memory` that remembers facts about the user:
+  `learn()` pulls them out of plain sentences ("my name is Pranav",
+  "I live in Charlottesville", "my favorite color is blue", "remember
+  that my birthday is June 5"), `remember()` stores one by hand, and
+  `forget()` drops one. Likes collect ("pizza, pasta") instead of
+  overwriting. `recall()` finds the facts relevant to a line of text —
+  the name is always relevant — and `context_block()` renders them as a
+  short block the model sees on the system prompt. `save()` / `load()`
+  persist facts and call notes to a JSON file, so they survive between
+  calls. The notes are a short running record of what was learned.
+- `voice/llm.py` — the `Conversation` now owns a memory: each turn
+  learns facts from the transcript first, then hands the facts to the
+  model as part of the system prompt, while the stored history stays
+  clean. Resetting the conversation keeps the memory.
+- `voice/agent.py` — `VoiceAgent` exposes the memory and prints the
+  call notes when the text loop ends, so the call leaves a short
+  written record of what the agent learned.
+
 ## Run the tests
 
 ```sh

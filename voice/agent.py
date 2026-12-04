@@ -59,8 +59,8 @@ class VoiceAgent:
     """
 
     def __init__(self, conversation=None, synthesizer=None, queue=None,
-                 sample_rate=DEFAULT_SAMPLE_RATE, sink=None):
-        self.conversation = conversation or Conversation()
+                 sample_rate=DEFAULT_SAMPLE_RATE, sink=None, memory=None):
+        self.conversation = conversation or Conversation(memory=memory)
         self.synthesizer = synthesizer or create_synthesizer()
         self.queue = queue or PlaybackQueue()
         self.sample_rate = sample_rate
@@ -68,6 +68,11 @@ class VoiceAgent:
         self.sink = sink or _default_sink(self._played)
         # Timings for the last turn, against the 800 ms budget.
         self.last_latency = LatencyBudget()
+
+    @property
+    def memory(self):
+        """Facts the agent has learned about the user in this call."""
+        return self.conversation.memory
 
     @property
     def played_chunks(self):
@@ -156,9 +161,11 @@ class VoiceAgent:
                 line = input_fn("you: ")
             except (EOFError, KeyboardInterrupt):
                 output_fn("\nGoodbye!")
+                self._print_call_notes(output_fn)
                 return
             if line.strip().lower() in QUIT_WORDS:
                 output_fn("Goodbye!")
+                self._print_call_notes(output_fn)
                 return
             turn = self.respond(line)
             if not turn.reply_text:
@@ -171,6 +178,12 @@ class VoiceAgent:
             output_fn(self.last_latency.render())
             if turn.interrupted:
                 output_fn(f"[cut off — discarded: {turn.discarded_text}]")
+
+    def _print_call_notes(self, output_fn):
+        """Show what the agent learned this call, when there is any."""
+        summary = self.memory.summary()
+        if summary:
+            output_fn(summary)
 
 
 def create_agent(**kwargs):
