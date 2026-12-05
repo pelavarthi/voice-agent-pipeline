@@ -18,6 +18,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
 from voice.memory import Memory
+from voice.tools import ToolCall, default_tool_registry
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a helpful voice assistant. Keep replies short, one or two "
@@ -74,12 +75,6 @@ class FakeLanguageModel(LanguageModel):
                 "Why did the programmer quit their job? "
                 "Because they didn't get arrays."
             ),
-            "what time is it": (
-                "I don't have a clock handy, but I'm listening."
-            ),
-            "how is the weather today": (
-                "I can't check the weather yet — that arrives on Day 12."
-            ),
         }
 
     def _last_user_text(self, messages):
@@ -89,6 +84,11 @@ class FakeLanguageModel(LanguageModel):
         raise ValueError("no user message in history")
 
     def reply(self, messages):
+        # A tool result is already a speakable sentence: the model's job
+        # is to say it, not to rephrase it. A real model would word the
+        # result in its own voice; the fake one reads it out as-is.
+        if messages and messages[-1].role == "tool":
+            return messages[-1].content
         text = self._last_user_text(messages)
         if not text:
             return ""
@@ -114,17 +114,23 @@ class Conversation:
     max_turns, but the system prompt is always kept first. The
     conversation also learns facts about the user into its memory and
     hands what it knows back to the model on the system prompt, so a
-    fact from an earlier turn is still there in a later one. Resetting
-    the conversation clears the history, not the memory.
+    fact from an earlier turn is still there in a later one. When a
+    transcript asks for a lookup — the time, the weather — the matching
+    tool runs first and its result goes into the history as a tool
+    message, so the reply speaks what the tool found. Resetting the
+    conversation clears the history, not the memory.
     """
 
     def __init__(self, model=None, system_prompt=DEFAULT_SYSTEM_PROMPT,
-                 max_turns=DEFAULT_MAX_TURNS, memory=None):
+                 max_turns=DEFAULT_MAX_TURNS, memory=None, tools=None):
         if max_turns < 1:
             raise ValueError("max_turns must be at least 1")
         self.model = model or FakeLanguageModel()
         self.max_turns = max_turns
         self.memory = memory or Memory()
+        self.tools = tools if tools is not None else default_tool_registry()
+        # The tool the last turn used, if any; reset each turn.
+        self.last_tool_call = None
         self._messages = [ChatMessage("system", system_prompt)]
         self.turns = []
 
@@ -146,22 +152,61 @@ class Conversation:
 
         The stored history stays clean — the memory block is built fresh
         each turn, so a forgotten fact disappears from the next reply
-        instead of lingering in the log.
+        instead of lingering in the log. The tools the agent can use are
+        listed the same way, so a real model knows what it may call.
         """
+        parts = [self._messages[0].content]
         block = self.memory.context_block()
-        if not block:
-            return list(self._messages)
-        system = self._messages[0]
-        merged = ChatMessage("system", f"{system.content}\n\n{block}")
-        return [merged] + self._messages[1:]
+        if block:
+            parts.append(block)
+        if self.tools is not None:
+            listed = self.tools.describe()
+            if listed:
+                parts.append(f"You can look things up with these tools:\n{listed}")
+        system = ChatMessage("system", "\n\n".join(parts))
+        return [system] + self._messages[1:]
+
+    def _tool_call_for(self, text):
+        """The tool call this transcript asks for, or None.
+
+        A weather question with no city uses the user's home from
+        memory when one is known, so "what's the weather" just works
+        after "I live in Charlottesville".
+        """
+        if self.tools is None:
+            return None
+        call = self.tools.match(text)
+        if call is None:
+            return None
+        if call.name == "weather" and "city" not in call.args:
+            home = self.memory.get("home")
+            if home:
+                return ToolCall("weather", {"city": home})
+        return call
+
+    def _run_matching_tool(self, text):
+        """Run the tool this transcript asks for, if any.
+
+        The tool's result goes into the history as a tool message, for
+        the model to speak. Returns the call, or None when no tool
+        matched.
+        """
+        call = self._tool_call_for(text)
+        if call is None:
+            return None
+        result = self.tools.call(call.name, call.args)
+        self._messages.append(ChatMessage("tool", result.text))
+        return call
 
     def turn(self, transcript):
         """One turn: transcript in, reply out. Empty input is skipped."""
         text = transcript.strip()
+        self.last_tool_call = None
         if not text:
             return ""
         self.memory.learn(text)
         self._messages.append(ChatMessage("user", text))
+        self.last_tool_call = self._run_matching_tool(text)
         reply = self.model.reply(self._messages_for_model())
         self._messages.append(ChatMessage("assistant", reply))
         self.turns.append(Turn(user_text=text, reply_text=reply))
@@ -175,10 +220,12 @@ class Conversation:
         in the history once the stream ends.
         """
         text = transcript.strip()
+        self.last_tool_call = None
         if not text:
             return
         self.memory.learn(text)
         self._messages.append(ChatMessage("user", text))
+        self.last_tool_call = self._run_matching_tool(text)
         reply = ""
         for chunk in self.model.stream_reply(self._messages_for_model()):
             reply += chunk

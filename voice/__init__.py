@@ -36,6 +36,17 @@ from voice.llm import (
     run_conversation,
 )
 from voice.memory import Fact, Memory
+from voice.tools import (
+    FakeWeatherProvider,
+    Tool,
+    ToolCall,
+    ToolRegistry,
+    ToolResult,
+    WeatherProvider,
+    create_time_tool,
+    create_weather_tool,
+    default_tool_registry,
+)
 from voice.stt import (
     FakeTranscriber,
     Transcription,
@@ -94,6 +105,15 @@ __all__ = [
     "run_conversation",
     "Fact",
     "Memory",
+    "FakeWeatherProvider",
+    "Tool",
+    "ToolCall",
+    "ToolRegistry",
+    "ToolResult",
+    "WeatherProvider",
+    "create_time_tool",
+    "create_weather_tool",
+    "default_tool_registry",
     "FakeTranscriber",
     "Transcription",
     "TranscriptionStream",

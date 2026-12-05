@@ -148,6 +148,28 @@ optional: it is only needed on a machine with a real microphone, and
   call notes when the text loop ends, so the call leaves a short
   written record of what the agent learned.
 
+## Day 12: tools for the voice agent
+
+- `voice/tools.py` — a `ToolRegistry` the agent can look things up
+  with: a time tool (the current time, optionally in a named timezone
+  like London) and a weather tool (the forecast in a city, from a
+  `WeatherProvider`). The fake provider answers from a small table of
+  cities, so the loop is testable with no API key; a real provider
+  plugs in behind the same interface later. Matching is plain phrases
+  ("what time is it", "weather in Charlottesville"), and a failed
+  lookup is a speakable sentence, never a crash.
+- `voice/llm.py` — the `Conversation` asks the registry first each
+  turn: when a tool matches, its result goes into the history as a
+  tool message and the model speaks it, so the answer comes from the
+  lookup instead of the model's memory. A weather question with no
+  city uses the user's home from memory when one is known. The tools
+  are listed on the system prompt, so a real model knows what it may
+  call. The fake model's old "I can't check the weather yet" answers
+  are gone — the tools answer those questions now.
+- `voice/agent.py` — a turn reports which tool it used (`tool_used`),
+  and the text loop prints `[looked up weather]` when one ran, so the
+  lookup is visible next to the spoken answer.
+
 ## Run the tests
 
 ```sh

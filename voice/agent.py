@@ -38,6 +38,8 @@ class SpokenTurn:
     interrupted: bool = False
     spoken_text: str = ""
     discarded_text: str = ""
+    # The tool the turn used, if any — "time" or "weather", else "".
+    tool_used: str = ""
 
 
 def _default_sink(chunks):
@@ -75,6 +77,11 @@ class VoiceAgent:
         return self.conversation.memory
 
     @property
+    def tools(self):
+        """The tools the agent can look things up with."""
+        return self.conversation.tools
+
+    @property
     def played_chunks(self):
         """Audio chunks played so far, in order."""
         return list(self._played)
@@ -95,6 +102,9 @@ class VoiceAgent:
         """
         started = time.monotonic()
         reply = self.conversation.turn(text)
+        tool_used = ""
+        if self.conversation.last_tool_call is not None:
+            tool_used = self.conversation.last_tool_call.name
         budget = LatencyBudget()
         budget.record("llm", (time.monotonic() - started) * 1000)
         if not reply:
@@ -117,6 +127,7 @@ class VoiceAgent:
                 chunks_played=chunks,
                 audio_ms=self.queue.played_ms - played_before,
                 spoken_text=reply,
+                tool_used=tool_used,
             )
         controller = BargeInController(queue=self.queue,
                                        sample_rate=self.sample_rate)
@@ -137,6 +148,7 @@ class VoiceAgent:
             interrupted=result.interrupted,
             spoken_text=result.spoken_text,
             discarded_text=result.discarded_text,
+            tool_used=tool_used,
         )
 
     def run_script(self, lines):
@@ -171,6 +183,8 @@ class VoiceAgent:
             if not turn.reply_text:
                 continue
             output_fn(f"agent: {turn.spoken_text}")
+            if turn.tool_used:
+                output_fn(f"[looked up {turn.tool_used}]")
             output_fn(
                 f"[played {turn.chunks_played} audio chunks, "
                 f"{turn.audio_ms:.0f} ms]"
