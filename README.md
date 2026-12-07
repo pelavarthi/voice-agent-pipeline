@@ -4,6 +4,33 @@ Real-time voice agent pipeline in Python: microphone capture, streaming
 speech-to-text, an LLM turn loop, text-to-speech, barge-in, and latency
 measurement.
 
+```
+microphone ──► VAD ──► STT ──► turn loop ──► TTS ──► speaker
+                  │          │    ▲  ▲          ▲
+                  │       memory  tools     barge-in
+```
+
+The turn loop is the middle: it learns facts into memory, asks the
+tools before it asks the model, and keeps the history. The VAD decides
+when you have finished speaking, barge-in decides when you have
+started again, and the WebSocket server (Day 7) puts the whole loop
+behind a browser page.
+
+## Quickstart
+
+```sh
+pip install pytest
+python -m voice             # text loop: type a line, hear a (fake) reply
+python demo/demo.py         # scripted call that checks the guarantees
+python -m voice.benchmarks  # stage latencies against the 800 ms budget
+python -m voice.server      # WebSocket server, then open demo/client.html
+python -m pytest            # the full test suite
+```
+
+No microphone or API key is needed: the fake STT/TTS adapters stand
+in for the real ones. With `OPENAI_API_KEY` set, the agent hears
+through Whisper and speaks through OpenAI TTS instead (Day 10).
+
 ## Day 1: scaffold + audio primitives
 
 - `voice/ring_buffer.py` — thread-safe ring buffer the mic writes to and the
@@ -110,6 +137,22 @@ optional: it is only needed on a machine with a real microphone, and
   Once the reply's audio length has elapsed, later speech is a normal
   turn, not a barge-in.
 
+## Day 9: turn-taking polish
+
+- `voice/turn_taking.py` — three small pieces that make the agent feel
+  natural. `TurnTaker` wraps the VAD and retunes the silence timeout
+  while you talk: a sentence that ends with a period wraps up in
+  250 ms, a long ramble gets 600 ms for thinking pauses, a short
+  burst gets 300 ms, and nobody holds the floor past 30 seconds.
+  `Backchanneler` says "mm-hmm" when you pause mid-sentence — only
+  after 800 ms of speech, only after a 300 ms pause, and never twice
+  within two seconds, so it does not sound like a stuck record.
+  `LatencyBudget` records how long each stage of a turn took against
+  an 800 ms budget (STT 200, LLM 300, TTS 200, playback 100) and
+  renders the breakdown as text bars, so a slow turn is visible,
+  not a vibe. `process()` feeds one frame at a time and returns the
+  VAD event plus a backchannel phrase, if this is a moment for one.
+
 ## Day 10: real STT/TTS adapters
 
 - `voice/real.py` — `WhisperTranscriber` sends an utterance to OpenAI's
@@ -185,9 +228,33 @@ optional: it is only needed on a machine with a real microphone, and
   these numbers a floor — real providers add network time on top —
   but the same functions take real adapters.
 
+## Day 14: docs, demo, final polish
+
+- `demo/demo.py` — a scripted call that checks the guarantees instead
+  of just showing them: it introduces itself, asks the weather in
+  Charlottesville and the time in London, talks over a joke to test
+  barge-in, and feeds a tone through the VAD. Then it checks seven
+  things — every turn answered out loud, memory kept the name, the
+  weather and time tools ran for their questions, every turn stayed
+  inside the 800 ms budget, the interruption cut the reply short,
+  and the VAD found exactly one speech segment — and exits 1 if any
+  of them fails, so the demo doubles as a smoke test. Run it with
+  `python demo/demo.py`.
+- `voice/__init__.py` — the turn-taking pieces (`TurnTaker`,
+  `Backchanneler`, `LatencyBudget`) are exported from the package
+  now, like every other module.
+- This README: a quickstart and a pipeline diagram up top, and the
+  Day 9 turn-taking section, which was missing.
+
 ## Run the tests
 
 ```sh
 pip install pytest
 python -m pytest
+```
+
+The demo is a second check on top of the tests:
+
+```sh
+python demo/demo.py
 ```

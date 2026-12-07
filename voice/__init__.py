@@ -59,6 +59,11 @@ from voice.tools import (
     create_weather_tool,
     default_tool_registry,
 )
+from voice.turn_taking import (
+    Backchanneler,
+    LatencyBudget,
+    TurnTaker,
+)
 from voice.stt import (
     FakeTranscriber,
     Transcription,
@@ -136,6 +141,9 @@ __all__ = [
     "create_time_tool",
     "create_weather_tool",
     "default_tool_registry",
+    "Backchanneler",
+    "LatencyBudget",
+    "TurnTaker",
     "FakeTranscriber",
     "Transcription",
     "TranscriptionStream",
