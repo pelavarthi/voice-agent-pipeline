@@ -22,6 +22,18 @@ from voice.audio import (
     samples_to_bytes,
     validate_sample_rate,
 )
+from voice.benchmarks import (
+    BenchmarkReport,
+    ChunkTuning,
+    StageStats,
+    benchmark_llm,
+    benchmark_streaming_stt,
+    benchmark_synthesizer,
+    benchmark_transcriber,
+    benchmark_turn,
+    run_benchmarks,
+    tune_chunk_sizes,
+)
 from voice.barge_in import BargeInController, Interruption, speak_interruptibly
 from voice.fake_mic import FakeMicSource
 from voice.playback import PlaybackQueue, enqueue_speech
@@ -73,6 +85,16 @@ from voice.vad import (
 from voice.wav_io import read_wav, write_wav
 
 __all__ = [
+    "BenchmarkReport",
+    "ChunkTuning",
+    "StageStats",
+    "benchmark_llm",
+    "benchmark_streaming_stt",
+    "benchmark_synthesizer",
+    "benchmark_transcriber",
+    "benchmark_turn",
+    "run_benchmarks",
+    "tune_chunk_sizes",
     "SpokenTurn",
     "VoiceAgent",
     "create_agent",

@@ -170,6 +170,21 @@ optional: it is only needed on a machine with a real microphone, and
   and the text loop prints `[looked up weather]` when one ran, so the
   lookup is visible next to the spoken answer.
 
+## Day 13: benchmarks
+
+- `voice/benchmarks.py` — measures each stage against the clock:
+  one-shot STT, streaming STT time to the first partial, LLM reply
+  and time to the first word, TTS synthesis and time to the first
+  chunk, and the full end-to-end turn with the per-stage split from
+  the agent's latency budget. Each stage reports mean, median, p90,
+  and max over repeated runs, and the turn is checked against the
+  800 ms budget. `tune_chunk_sizes()` sweeps frame sizes (10–160 ms)
+  through the streaming transcriber and recommends the smallest size
+  whose per-push cost stays under 10% of the audio it carries.
+  Run it with `python -m voice.benchmarks`. The fake adapters make
+  these numbers a floor — real providers add network time on top —
+  but the same functions take real adapters.
+
 ## Run the tests
 
 ```sh
